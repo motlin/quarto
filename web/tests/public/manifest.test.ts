@@ -79,6 +79,41 @@ function metaContent(name: string, media?: string): string | undefined
 	return tag?.match(/content="([^"]*)"/)?.[1];
 }
 
+/** The content of a `property=` meta tag (Open Graph) or, failing that, a `name=` one (Twitter). */
+function metaProperty(key: string): string | undefined
+{
+	const tags = [...html.matchAll(/<meta\s[^>]*>/g)].map(([tag]) => tag);
+	const tag =
+		tags.find((candidate) => candidate.includes(`property="${key}"`)) ??
+		tags.find((candidate) => candidate.includes(`name="${key}"`));
+	return tag?.match(/content="([^"]*)"/)?.[1];
+}
+
+const OG_ALT =
+	"The title QuartoBot and the tagline Play Quarto against a perfect-play bot beside a felt board in a walnut rail, seven maple and walnut pieces placed and every empty cell labelled with its outcome";
+
+// WhatsApp is reported to drop preview images over 300KB.
+const MAX_PREVIEW_BYTES = 300_000;
+
+/** Width and height from a JPEG's start-of-frame segment, walking the segments that come before it. */
+function jpegSize(bytes: Buffer):
+{
+	width: number;
+	height: number;
+}
+{
+	expect(bytes.subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
+	let offset = 2;
+	while (bytes[offset + 1] !== 0xc0 && bytes[offset + 1] !== 0xc2)
+	{
+		offset += 2 + bytes.readUInt16BE(offset + 2);
+	}
+	return {
+		width: bytes.readUInt16BE(offset + 7),
+		height: bytes.readUInt16BE(offset + 5),
+	};
+}
+
 function linkHref(rel: string): string | undefined
 {
 	const tags = [...html.matchAll(/<link\s[^>]*>/g)].map(([tag]) => tag);
@@ -163,6 +198,69 @@ describe("index.html", () =>
 	it("lets the page extend under the notch", () =>
 	{
 		expect(metaContent("viewport")).toContain("viewport-fit=cover");
+	});
+
+	it("gives link previews a title, the description and an absolute URL for the card", () =>
+	{
+		const description = metaContent("description");
+		expect(
+			Object.fromEntries(
+				[
+					"og:type",
+					"og:site_name",
+					"og:title",
+					"og:description",
+					"og:url",
+					"og:image",
+					"og:image:width",
+					"og:image:height",
+					"og:image:alt",
+					"twitter:card",
+					"twitter:title",
+					"twitter:description",
+					"twitter:image",
+				].map((key) => [key, metaProperty(key)]),
+			),
+		).toStrictEqual(
+			{
+				"og:type": "website",
+				"og:site_name": "QuartoBot",
+				"og:title": "QuartoBot",
+				"og:description": description,
+				"og:url": "https://quarto.motlin.com/",
+				"og:image": "https://quarto.motlin.com/og.jpg",
+				"og:image:width": "1200",
+				"og:image:height": "630",
+				"og:image:alt": OG_ALT,
+				"twitter:card": "summary_large_image",
+				"twitter:title": "QuartoBot",
+				"twitter:description": description,
+				"twitter:image": "https://quarto.motlin.com/og.jpg",
+			},
+		);
+	});
+});
+
+describe("og.jpg", () =>
+{
+	it("is a 1200x630 JPEG small enough for every app that fetches previews", () =>
+	{
+		const bytes = readFileSync(publicPath("og.jpg"));
+		expect(
+			{
+				size: jpegSize(bytes),
+				small: bytes.length <= MAX_PREVIEW_BYTES,
+			},
+		).toStrictEqual(
+			{
+				size:
+				{
+					width: 1200,
+					height: 630,
+				},
+				small: true,
+			},
+		);
 	});
 });
 

@@ -60,6 +60,10 @@ pre-commit: install
 wasm:
     {{ if ci != "" { if path_exists(module_directory() / "src/solver/pkg/quarto_solver_bg.wasm") == "true" { "echo Reusing the prebuilt solver wasm in src/solver/pkg" } else { "just --justfile ../solver/justfile wasm" } } else { "just --justfile ../solver/justfile wasm" } }}
 
+# Render the link preview card public/og.jpg from the game's own board, pieces and fonts
+og-image: install wasm
+    node scripts/og-image.ts
+
 # Upload dist/ to the production Cloudflare Pages deployment
 deploy: build
     vp run deploy
